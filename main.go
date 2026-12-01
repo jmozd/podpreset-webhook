@@ -24,16 +24,17 @@ import (
 	// to ensure that exec-entrypoint and run can make use of them.
 	_ "k8s.io/client-go/plugin/pkg/client/auth"
 
+	redhatcopv1alpha1 "github.com/redhat-cop/podpreset-webhook/api/v1alpha1"
+	"github.com/redhat-cop/podpreset-webhook/pkg/handler"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
-	"sigs.k8s.io/controller-runtime/pkg/webhook"
-
-	redhatcopv1alpha1 "github.com/redhat-cop/podpreset-webhook/api/v1alpha1"
-	"github.com/redhat-cop/podpreset-webhook/pkg/handler"
+	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
+	webhook "sigs.k8s.io/controller-runtime/pkg/webhook"
+	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 	// +kubebuilder:scaffold:imports
 )
 
@@ -75,12 +76,17 @@ func main() {
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
 
 	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), ctrl.Options{
-		Scheme:                     scheme,
-		MetricsBindAddress:         metricsAddr,
-		Port:                       9443,
+		Scheme:  scheme,
+		Metrics: metricsserver.Options{BindAddress: metricsAddr},
+		WebhookServer: webhook.NewServer(webhook.Options{
+			Port:     9443,
+			CertDir:  getWebhookCertDir(),
+			CertName: webhookCertName,
+			KeyName:  webhookKeyName,
+		}),
 		HealthProbeBindAddress:     probeAddr,
 		LeaderElection:             enableLeaderElection,
-		LeaderElectionResourceLock: "configmaps",
+		LeaderElectionResourceLock: "leases",
 		LeaderElectionID:           "7256067a.redhat.io",
 	})
 	if err != nil {
@@ -89,11 +95,11 @@ func main() {
 	}
 
 	// Register Webhook
-	webhookSvr := mgr.GetWebhookServer()
-	webhookSvr.CertDir = getWebhookCertDir()
-	webhookSvr.CertName = webhookCertName
-	webhookSvr.KeyName = webhookKeyName
-	webhookSvr.Register("/mutate", &webhook.Admission{Handler: &handler.PodPresetMutator{Client: mgr.GetClient(), Log: ctrl.Log.WithName("PodPreset")}})
+	decoder := admission.NewDecoder(mgr.GetScheme())
+	mgr.GetWebhookServer().Register("/mutate",
+		&webhook.Admission{Handler: &handler.PodPresetMutator{Client: mgr.GetClient(),
+			Log:     ctrl.Log.WithName("PodPreset"),
+			Decoder: decoder}})
 
 	// +kubebuilder:scaffold:builder
 

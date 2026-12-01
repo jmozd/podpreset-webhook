@@ -29,8 +29,9 @@ const (
 
 // PodPresetMutator mutates Pods
 type PodPresetMutator struct {
-	Client  client.Client
-	decoder *admission.Decoder
+	Client client.Client
+	// decoder *admission.Decoder
+	Decoder admission.Decoder
 	Log     logr.Logger
 }
 
@@ -46,7 +47,7 @@ func (a *PodPresetMutator) Handle(ctx context.Context, req admission.Request) ad
 
 	pod := &corev1.Pod{}
 
-	err := a.decoder.Decode(req, pod)
+	err := a.Decoder.Decode(req, pod)
 	if err != nil {
 		return admission.Errored(http.StatusBadRequest, err)
 	}
@@ -59,9 +60,9 @@ func (a *PodPresetMutator) Handle(ctx context.Context, req admission.Request) ad
 
 	// Ignore if exclusion annotation is present
 	if podAnnotations := pod.GetAnnotations(); podAnnotations != nil {
-		if podAnnotations[corev1.PodPresetOptOutAnnotationKey] == "true" {
-			return admission.Allowed("Exclusion Annotation Present")
-		}
+		// if podAnnotations[corev1.PodPresetOptOutAnnotationKey] == "true" {
+		// 	return admission.Allowed("Exclusion Annotation Present")
+		// }
 	}
 
 	podPresetList := &redhatcopv1alpha1.PodPresetList{}
@@ -104,15 +105,6 @@ func (a *PodPresetMutator) Handle(ctx context.Context, req admission.Request) ad
 	}
 
 	return admission.PatchResponseFromRaw(req.Object.Raw, marshaledPod)
-}
-
-// PodPresetMutator implements admission.DecoderInjector.
-// A decoder will be automatically injected.
-
-// InjectDecoder injects the decoder.
-func (a *PodPresetMutator) InjectDecoder(d *admission.Decoder) error {
-	a.decoder = d
-	return nil
 }
 
 // filterPodPresets returns list of PodPresets which match given Pod.
